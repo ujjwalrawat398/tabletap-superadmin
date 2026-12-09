@@ -1,0 +1,137 @@
+/* TableTap Admin — plain CSS (no Tailwind in this app, kept minimal). */
+:root {
+  color-scheme: light dark;
+  --bg: #fdfbf9;
+  --card: #ffffff;
+  --text: #1f1a17;
+  --muted: #6b625c;
+  --border: #e7ded7;
+  --primary: #e85d2a;
+  --primary-fg: #ffffff;
+  --danger: #dc2626;
+  --amber-bg: #fef3c7;
+  --amber-text: #92400e;
+  --amber-border: #fcd34d;
+  --green-bg: #dcfce7;
+  --green-text: #166534;
+  --green-border: #86efac;
+  --red-bg: #fee2e2;
+  --red-text: #991b1b;
+  --red-border: #fca5a5;
+  --orange-bg: #ffedd5;
+  --orange-text: #9a3412;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141210;
+    --card: #1f1b18;
+    --text: #f6f1ec;
+    --muted: #a89e97;
+    --border: #3a332e;
+    --amber-bg: #451a03;
+    --amber-text: #fcd34d;
+    --amber-border: #92400e;
+    --green-bg: #052e16;
+    --green-text: #86efac;
+    --green-border: #166534;
+    --red-bg: #450a0a;
+    --red-text: #fca5a5;
+    --red-border: #991b1b;
+    --orange-bg: #431407;
+    --orange-text: #fdba74;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+a { color: var(--primary); }
+h1 { font-size: 20px; font-weight: 900; margin: 0; }
+h2 { font-size: 16px; font-weight: 700; margin: 0; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 13px; }
+.small { font-size: 12px; }
+.container { margin: 0 auto; width: 100%; max-width: 1024px; padding: 12px 12px 96px; }
+.stack > * + * { margin-top: 16px; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+}
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.gap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.grid2 { display: grid; gap: 12px; }
+@media (min-width: 640px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+.btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn-outline { background: transparent; border-color: var(--border); color: var(--text); }
+.btn-destructive { background: var(--danger); color: #fff; }
+.btn-sm { padding: 6px 10px; font-size: 13px; }
+.input {
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  margin-top: 4px;
+}
+.input-sm { width: auto; padding: 6px 8px; }
+.label { font-size: 13px; font-weight: 600; display: block; }
+.badge {
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.badge-active { background: var(--green-bg); color: var(--green-text); }
+.badge-suspended { background: var(--amber-bg); color: var(--amber-text); }
+.badge-cancelled { background: var(--red-bg); color: var(--red-text); }
+.badge-expired { background: var(--orange-bg); color: var(--orange-text); }
+.notice {
+  border: 1px solid var(--green-border);
+  background: var(--green-bg);
+  color: var(--green-text);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.error {
+  border: 1px solid var(--red-border);
+  background: var(--red-bg);
+  color: var(--red-text);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.warnbox {
+  border: 1px solid var(--amber-border);
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 14px;
+  margin-top: 12px;
+}
+.center { margin: 0 auto; min-height: 100dvh; width: 100%; max-width: 380px; display: flex; flex-direction: column; justify-content: center; padding: 40px 20px; }
+.mt { margin-top: 12px; }
+.mt-lg { margin-top: 24px; }
