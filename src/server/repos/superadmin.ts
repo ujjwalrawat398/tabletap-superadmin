@@ -18,6 +18,7 @@ export type RestaurantRow = {
   address: string | null;
   is_active: boolean;
   subscription_status: 'active' | 'suspended' | 'cancelled';
+  approval_status: 'pending' | 'approved' | 'rejected';
   plan_started_at: string | null;
   plan_ends_at: string | null;
   suspended_reason: string | null;
@@ -29,6 +30,9 @@ export type RestaurantRow = {
   order_count: number;
   status: SubscriptionStatus;
 };
+
+/** Spice Route Kitchen is the DEMO restaurant — never a paying client. */
+export const DEMO_RESTAURANT_SLUG = 'spice-route';
 
 export async function listRestaurants(): Promise<RestaurantRow[]> {
   const rows = await db.query<any>(
@@ -83,8 +87,8 @@ export async function createRestaurant(input: CreateRestaurantInput) {
   // row is removed again so no half-onboarded restaurant is left behind.
   const restaurant = await db.one<{ id: string }>(
     `insert into restaurants (name, slug, phone, address, subscription_status,
-                              plan_started_at, plan_ends_at, is_active)
-     values ($1,$2,$3,$4,'active', now(), $5, true) returning id`,
+                              approval_status, plan_started_at, plan_ends_at, is_active)
+     values ($1,$2,$3,$4,'active','approved', now(), $5, true) returning id`,
     [input.name.trim(), slug, input.phone?.trim() || null, input.address?.trim() || null, planEndsAt],
   );
   if (!restaurant) throw new Error('could not create restaurant');
@@ -194,4 +198,55 @@ export async function extendPlan(restaurantId: string, planEndsAt: string) {
     planEndsAt,
   ]);
   return { planEndsAt };
+}
+
+/**
+ * Approves a pending signup: the restaurant becomes active with a
+ * 12-month plan starting now, and its owner can sign in immediately.
+ * Only a pending restaurant can be approved.
+ */
+export async function approveRestaurant(restaurantId: string) {
+  const row = await db.one<{ id: string; name: string; approval_status: string }>(
+    `select id, name, approval_status from restaurants where id = $1`,
+    [restaurantId],
+  );
+  if (!row) throw new AuthError('Restaurant not found.', 404);
+  if (row.approval_status !== 'pending') {
+    throw new AuthError('Only a pending signup can be approved.', 409);
+  }
+  const planEndsAt = new Date(Date.now() + 12 * 30 * 86400_000).toISOString();
+  await db.query(
+    `update restaurants
+        set approval_status = 'approved', subscription_status = 'active', is_active = true,
+            plan_started_at = now(), plan_ends_at = $2, updated_at = now()
+      where id = $1`,
+    [row.id, planEndsAt],
+  );
+  return { status: 'approved' as const, planEndsAt };
+}
+
+/**
+ * Rejects a pending signup: the restaurant row and everything under it
+ * (staff logins, tables, menu, orders) are deleted via cascade, so the
+ * rejected signup leaves nothing behind. Only a pending signup can be
+ * rejected — an approved restaurant is cancelled, never rejected.
+ *
+ * Honest limitation: audit_log rows reference the restaurant with
+ * ON DELETE CASCADE, so an audit row written for the rejected restaurant
+ * is deleted with it. The caller logs the rejection BEFORE calling this
+ * (see the route), and that row does not survive either — there is no
+ * durable audit trail for a rejected signup with the current schema.
+ * The deletion itself is the record: the restaurant is gone from the list.
+ */
+export async function rejectRestaurant(restaurantId: string) {
+  const row = await db.one<{ id: string; name: string; approval_status: string }>(
+    `select id, name, approval_status from restaurants where id = $1`,
+    [restaurantId],
+  );
+  if (!row) throw new AuthError('Restaurant not found.', 404);
+  if (row.approval_status !== 'pending') {
+    throw new AuthError('Only a pending signup can be rejected.', 409);
+  }
+  await db.query(`delete from restaurants where id = $1`, [restaurantId]);
+  return { status: 'rejected' as const, name: row.name };
 }
