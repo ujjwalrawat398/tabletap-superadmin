@@ -36,3 +36,8 @@ export const extendPlanSchema = z.object({
   restaurantId: uuidSchema,
   planEndsAt: z.string().datetime(),
 });
+
+/** Approving or rejecting a signup request: just the restaurant id. */
+export const approvalDecisionSchema = z.object({
+  restaurantId: uuidSchema,
+});
