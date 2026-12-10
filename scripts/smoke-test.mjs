@@ -264,8 +264,153 @@ async function main() {
   });
   check('login with foreign Origin is blocked (403)', c2.status === 403, `status ${c2.status}`);
 
+  // ---------------------------------------------------------------- approve / reject
+  console.log('7. Signup approval — approve activates, reject removes');
+  const pendingA = await call('POST', '/api/demo/pending', {
+    body: {
+      name: 'Pending Dhaba A',
+      slug: `pending-a-${RUN}`,
+      ownerName: 'Pending Owner',
+      ownerEmail: `pending-a-${RUN}@test.local`,
+      ownerPassword: 'Test@1234',
+      planMonths: 12,
+    },
+  });
+  check('demo endpoint creates a pending signup', pendingA.status === 200, `status ${pendingA.status} ${pendingA.json.error ?? ''}`);
+  const restaurantP = pendingA.json.data?.restaurantId;
+  check('pending signup returns an id', Boolean(restaurantP));
+  const listP = await call('GET', '/api/superadmin/list', { cookies: superJar });
+  const rowP = (listP.json.data?.restaurants ?? []).find((r) => r.id === restaurantP);
+  check('pending signup shows as pending in the list', rowP?.approval_status === 'pending' && rowP?.status === 'pending', `approval=${rowP?.approval_status} status=${rowP?.status}`);
+
+  const approveNoAuth = await call('POST', '/api/superadmin/approve', { body: { restaurantId: restaurantP } });
+  check('approve without a cookie is 401', approveNoAuth.status === 401, `status ${approveNoAuth.status}`);
+  const approveStaff = await call('POST', '/api/superadmin/approve', { body: { restaurantId: restaurantP }, cookies: staffLike });
+  check('approve with a staff-shaped cookie is 401', approveStaff.status === 401, `status ${approveStaff.status}`);
+  const approveCsrf = await call('POST', '/api/superadmin/approve', {
+    body: { restaurantId: restaurantP },
+    cookies: superJar,
+    headers: evil,
+  });
+  check('approve with foreign Origin is blocked (403)', approveCsrf.status === 403, `status ${approveCsrf.status}`);
+  const approveUnknown = await call('POST', '/api/superadmin/approve', {
+    body: { restaurantId: '00000000-0000-4000-8000-000000000099' },
+    cookies: superJar,
+  });
+  check('approve unknown id is 404', approveUnknown.status === 404, `status ${approveUnknown.status}`);
+
+  const approved = await call('POST', '/api/superadmin/approve', { body: { restaurantId: restaurantP }, cookies: superJar });
+  check('super admin approves the signup', approved.status === 200, `status ${approved.status} ${approved.json.error ?? ''}`);
+  const listApproved = await call('GET', '/api/superadmin/list', { cookies: superJar });
+  const rowApproved = (listApproved.json.data?.restaurants ?? []).find((r) => r.id === restaurantP);
+  check(
+    'approved restaurant is active with a 12-month plan',
+    rowApproved?.approval_status === 'approved' && rowApproved?.status === 'active' && Boolean(rowApproved?.plan_ends_at),
+    `approval=${rowApproved?.approval_status} status=${rowApproved?.status}`,
+  );
+  const approveAgain = await call('POST', '/api/superadmin/approve', { body: { restaurantId: restaurantP }, cookies: superJar });
+  check('approving an approved restaurant is 409', approveAgain.status === 409, `status ${approveAgain.status}`);
+  const rejectApproved = await call('POST', '/api/superadmin/reject', { body: { restaurantId: restaurantP }, cookies: superJar });
+  check('rejecting an approved restaurant is 409', rejectApproved.status === 409, `status ${rejectApproved.status}`);
+
+  const pendingB = await call('POST', '/api/demo/pending', {
+    body: {
+      name: 'Pending Dhaba B',
+      slug: `pending-b-${RUN}`,
+      ownerName: 'Pending Owner B',
+      ownerEmail: `pending-b-${RUN}@test.local`,
+      ownerPassword: 'Test@1234',
+      planMonths: 12,
+    },
+  });
+  const restaurantQ = pendingB.json.data?.restaurantId;
+  check('second pending signup created for reject test', pendingB.status === 200 && Boolean(restaurantQ));
+  if (restaurantQ) {
+    const rejected = await call('POST', '/api/superadmin/reject', { body: { restaurantId: restaurantQ }, cookies: superJar });
+    check('super admin rejects the signup', rejected.status === 200, `status ${rejected.status}`);
+    const listAfterReject = await call('GET', '/api/superadmin/list', { cookies: superJar });
+    const gone = !(listAfterReject.json.data?.restaurants ?? []).some((r) => r.id === restaurantQ);
+    check('rejected signup is gone from the list', gone);
+  }
+  const pendingDup = await call('POST', '/api/demo/pending', {
+    body: {
+      name: 'Dup Pending',
+      slug: `pending-a-${RUN}`,
+      ownerName: 'Dup',
+      ownerEmail: `dup-pending-${RUN}@test.local`,
+      ownerPassword: 'Test@1234',
+      planMonths: 12,
+    },
+  });
+  check('pending signup with a duplicate slug is 409', pendingDup.status === 409, `status ${pendingDup.status}`);
+
+  // ---------------------------------------------------------------- demo section
+  console.log('8. Demo section — Spice Route only, reset never touches others');
+  const demoNoAuth = await call('GET', '/api/superadmin/demo');
+  check('demo info without a cookie is 401', demoNoAuth.status === 401, `status ${demoNoAuth.status}`);
+  const demoInfo = await call('GET', '/api/superadmin/demo', { cookies: superJar });
+  check(
+    'demo info shows Spice Route with a guest link + staff logins',
+    demoInfo.status === 200 &&
+      demoInfo.json.data?.demo?.slug === 'spice-route' &&
+      Boolean(demoInfo.json.data?.demo?.guestLink) &&
+      (demoInfo.json.data?.demo?.staff ?? []).length === 3,
+    `status ${demoInfo.status} slug=${demoInfo.json.data?.demo?.slug}`,
+  );
+  const demoStart = await call('POST', '/api/superadmin/demo-start', { body: {}, cookies: superJar });
+  check('start demo works (idempotent re-seed)', demoStart.status === 200, `status ${demoStart.status} ${demoStart.json.error ?? ''}`);
+  const demoStartAgain = await call('POST', '/api/superadmin/demo-start', { body: {}, cookies: superJar });
+  check('start demo twice is still fine', demoStartAgain.status === 200, `status ${demoStartAgain.status}`);
+  const demoAfterStart = await call('GET', '/api/superadmin/demo', { cookies: superJar });
+  check(
+    'demo restaurant is approved + active after start',
+    demoAfterStart.json.data?.demo?.approvalStatus === 'approved' && demoAfterStart.json.data?.demo?.status === 'active',
+    `approval=${demoAfterStart.json.data?.demo?.approvalStatus} status=${demoAfterStart.json.data?.demo?.status}`,
+  );
+  check(
+    'demo staff logins are the known demo accounts',
+    (demoAfterStart.json.data?.demo?.staff ?? []).some((s) => s.email === 'admin@spiceroute.test') &&
+      (demoAfterStart.json.data?.demo?.staff ?? []).every((s) => s.password === 'Demo@1234'),
+    JSON.stringify((demoAfterStart.json.data?.demo?.staff ?? []).map((s) => s.email)),
+  );
+
+  // Prove scoping: snapshot another restaurant, reset the demo, verify it is untouched.
+  const beforeReset = await call('GET', '/api/superadmin/list', { cookies: superJar });
+  const beforeB = (beforeReset.json.data?.restaurants ?? []).find((r) => r.id === restaurantB);
+  const beforeSpice = (beforeReset.json.data?.restaurants ?? []).find((r) => r.slug === 'spice-route');
+  const demoReset = await call('POST', '/api/superadmin/demo-reset', { body: {}, cookies: superJar });
+  check('reset demo works', demoReset.status === 200, `status ${demoReset.status} ${demoReset.json.error ?? ''}`);
+  check(
+    'reset demo reseeds exactly the demo menu + tables',
+    demoReset.json.data?.demo?.tableCount === 3 && demoReset.json.data?.demo?.orderCount === 0,
+    `tables=${demoReset.json.data?.demo?.tableCount} orders=${demoReset.json.data?.demo?.orderCount}`,
+  );
+  const afterReset = await call('GET', '/api/superadmin/list', { cookies: superJar });
+  const afterB = (afterReset.json.data?.restaurants ?? []).find((r) => r.id === restaurantB);
+  const afterSpice = (afterReset.json.data?.restaurants ?? []).find((r) => r.slug === 'spice-route');
+  check(
+    'other restaurant is untouched by the demo reset (staff/tables/orders/status)',
+    Boolean(afterB) &&
+      afterB.staff_count === beforeB?.staff_count &&
+      afterB.table_count === beforeB?.table_count &&
+      afterB.order_count === beforeB?.order_count &&
+      afterB.status === beforeB?.status,
+    `before=${JSON.stringify(beforeB)} after=${JSON.stringify(afterB)}`,
+  );
+  check(
+    'Spice Route is still approved + active after reset',
+    afterSpice?.approval_status === 'approved' && afterSpice?.status === 'active',
+    `approval=${afterSpice?.approval_status} status=${afterSpice?.status}`,
+  );
+  const demoResetCsrf = await call('POST', '/api/superadmin/demo-reset', {
+    body: {},
+    cookies: superJar,
+    headers: evil,
+  });
+  check('demo reset with foreign Origin is blocked (403)', demoResetCsrf.status === 403, `status ${demoResetCsrf.status}`);
+
   // ---------------------------------------------------------------- rate limit + logout
-  console.log('6. Rate limit + logout');
+  console.log('9. Rate limit + logout');
   const bruteEmail = `brute-${RUN}@test.local`;
   let lastStatus = 0;
   for (let i = 0; i < 10; i++) {
