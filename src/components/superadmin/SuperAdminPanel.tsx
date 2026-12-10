@@ -10,6 +10,7 @@ type RestaurantRow = {
   phone: string | null;
   address: string | null;
   subscription_status: 'active' | 'suspended' | 'cancelled';
+  approval_status: 'pending' | 'approved' | 'rejected';
   plan_started_at: string | null;
   plan_ends_at: string | null;
   suspended_reason: string | null;
@@ -18,7 +19,21 @@ type RestaurantRow = {
   staff_count: number;
   table_count: number;
   order_count: number;
-  status: 'active' | 'suspended' | 'cancelled' | 'expired';
+  status: 'active' | 'suspended' | 'cancelled' | 'expired' | 'pending';
+};
+
+type DemoInfo = {
+  restaurantId: string;
+  name: string;
+  slug: string;
+  status: string;
+  approvalStatus: string;
+  staffCount: number;
+  tableCount: number;
+  orderCount: number;
+  guestLink: string | null;
+  tableCode: string | null;
+  staff: { email: string; role: string; name: string; password: string }[];
 };
 
 const STATUS_STYLE: Record<RestaurantRow['status'], string> = {
@@ -26,6 +41,7 @@ const STATUS_STYLE: Record<RestaurantRow['status'], string> = {
   suspended: 'badge badge-suspended',
   cancelled: 'badge badge-cancelled',
   expired: 'badge badge-expired',
+  pending: 'badge badge-pending',
 };
 
 function fmtDate(iso: string | null) {
@@ -41,8 +57,14 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
   const [showCreate, setShowCreate] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
+  // Demo section (Spice Route Kitchen is the demo restaurant)
+  const [demo, setDemo] = React.useState<DemoInfo | null>(null);
+  const [demoBusy, setDemoBusy] = React.useState(false);
+  const [demoError, setDemoError] = React.useState<string | null>(null);
+
   // per-row action state
   const [arming, setArming] = React.useState<{ id: string; action: 'suspended' | 'cancelled' } | null>(null);
+  const [rejecting, setRejecting] = React.useState<string | null>(null);
   const [reason, setReason] = React.useState('');
   const [extendMonths, setExtendMonths] = React.useState('12');
   const [extendDate, setExtendDate] = React.useState('');
@@ -57,6 +79,14 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
     } finally {
       setLoading(false);
     }
+    try {
+      const data = await api.get<{ demo: DemoInfo }>('/api/superadmin/demo');
+      setDemo(data.demo);
+      setDemoError(null);
+    } catch {
+      // Demo restaurant not set up yet — the Demo section offers Start demo.
+      setDemo(null);
+    }
   }, []);
 
   React.useEffect(() => {
@@ -65,9 +95,58 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
 
   async function refresh(msg?: string) {
     setArming(null);
+    setRejecting(null);
     setReason('');
     if (msg) setNotice(msg);
     await load();
+  }
+
+  async function approve(restaurantId: string) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await api.post('/api/superadmin/approve', { restaurantId });
+      await refresh('Signup approved — 12-month plan started, the owner can now sign in.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not approve the signup');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reject(restaurantId: string) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await api.post('/api/superadmin/reject', { restaurantId });
+      await refresh('Signup rejected — the request and its logins were removed.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reject the signup');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function demoAction(action: 'demo-start' | 'demo-reset') {
+    setDemoBusy(true);
+    setDemoError(null);
+    setNotice(null);
+    try {
+      const data = await api.post<{ demo: DemoInfo }>(`/api/superadmin/${action}`, {});
+      setDemo(data.demo);
+      setNotice(
+        action === 'demo-start'
+          ? 'Demo is ready — Spice Route Kitchen is seeded with its menu, tables and staff logins.'
+          : 'Demo reset — Spice Route orders and sessions wiped, menu and tables reseeded. Other restaurants untouched.',
+      );
+      await load();
+    } catch (err) {
+      setDemoError(err instanceof Error ? err.message : 'Demo action failed');
+    } finally {
+      setDemoBusy(false);
+    }
   }
 
   async function setStatus(
@@ -144,6 +223,114 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
 
       {showCreate ? <CreateRestaurantForm onDone={() => refresh('Restaurant added — the owner can now sign in.')} onCancel={() => setShowCreate(false)} /> : null}
 
+      {/* Demo — Spice Route Kitchen IS the demo restaurant (not a real client). */}
+      <section className="card">
+        <h2>Demo — show the full flow to a restaurant</h2>
+        <p className="muted small">
+          Spice Route Kitchen is the demo restaurant. Start demo makes sure it has its sample
+          menu, tables and staff logins; Reset demo wipes only Spice Route&apos;s orders and
+          sessions and reseeds it — every other restaurant is untouched.
+        </p>
+        <div className="gap mt">
+          <button type="button" className="btn btn-sm" disabled={demoBusy} onClick={() => demoAction('demo-start')}>
+            {demoBusy ? 'Working…' : 'Start demo'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={demoBusy || !demo}
+            onClick={() => demoAction('demo-reset')}
+          >
+            Reset demo
+          </button>
+        </div>
+        {demoError ? <p className="error mt">{demoError}</p> : null}
+        {demo ? (
+          <div className="mt">
+            <p className="small">
+              <strong>{demo.name}</strong> · {demo.staffCount} staff · {demo.tableCount} tables ·{' '}
+              {demo.orderCount} orders · {demo.status}
+            </p>
+            {demo.guestLink ? (
+              <p className="small mt">
+                Guest link:{' '}
+                <a href={demo.guestLink} target="_blank" rel="noreferrer">
+                  {demo.guestLink}
+                </a>
+              </p>
+            ) : (
+              <p className="small mt muted">No active table yet — press Start demo.</p>
+            )}
+            <p className="small mt">Demo staff logins (password for all three is shown so you can sign in during a demo):</p>
+            <ul className="small">
+              {demo.staff.map((s) => (
+                <li key={s.email}>
+                  {s.role} — {s.email} / <code>{s.password}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="muted small mt">Demo not set up yet — press Start demo.</p>
+        )}
+      </section>
+
+      {rows.some((r) => r.approval_status === 'pending') ? (
+        <section className="card">
+          <h2>Signup requests waiting for approval</h2>
+          <p className="muted small">
+            These restaurants signed up themselves. They cannot sign in or serve guests until you
+            approve them. Approving starts a 12-month plan; rejecting removes the request and its
+            logins.
+          </p>
+          <div className="stack mt">
+            {rows
+              .filter((r) => r.approval_status === 'pending')
+              .map((r) => (
+                <div key={r.id} className="row" style={{ alignItems: 'flex-start' }}>
+                  <div>
+                    <strong>{r.name}</strong>
+                    <p className="muted small">
+                      {r.slug}
+                      {r.phone ? ` · ${r.phone}` : ''}
+                      {r.address ? ` · ${r.address}` : ''}
+                    </p>
+                  </div>
+                  <div className="gap">
+                    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => approve(r.id)}>
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busy}
+                      onClick={() => setRejecting(r.id)}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+          {rejecting ? (
+            <div className="warnbox mt">
+              <p style={{ fontWeight: 700 }}>
+                Reject this signup? The restaurant request and its owner login will be removed
+                permanently.
+              </p>
+              <div className="gap mt">
+                <button type="button" className="btn btn-sm btn-destructive" disabled={busy} onClick={() => reject(rejecting)}>
+                  Yes, reject it
+                </button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setRejecting(null)}>
+                  Keep it
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       <p className="muted">
         {rows.length} restaurant{rows.length === 1 ? '' : 's'} ·{' '}
         {rows.filter((r) => r.status === 'active').length} active ·{' '}
@@ -166,11 +353,28 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
                   {r.status === 'suspended' && r.suspended_reason ? ` · Suspended: ${r.suspended_reason}` : ''}
                 </p>
               </div>
-              <span className={STATUS_STYLE[r.status]}>{r.status.toUpperCase()}</span>
+              <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {r.slug === 'spice-route' ? <span className="badge badge-demo">DEMO</span> : null}
+                <span className={STATUS_STYLE[r.status]}>{r.status.toUpperCase()}</span>
+              </span>
             </div>
 
             <div className="gap mt">
-              {r.status === 'active' ? (
+              {r.approval_status === 'pending' ? (
+                <>
+                  <button type="button" className="btn btn-sm" disabled={busy} onClick={() => approve(r.id)}>
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={busy}
+                    onClick={() => setRejecting(r.id)}
+                  >
+                    Reject
+                  </button>
+                </>
+              ) : r.status === 'active' ? (
                 <>
                   <button
                     type="button"
@@ -235,18 +439,22 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
                   ) : null}
                 </>
               )}
-              <label className="label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                New end date
-                <input
-                  type="date"
-                  value={extendDate}
-                  onChange={(e) => setExtendDate(e.target.value)}
-                  className="input input-sm"
-                />
-              </label>
-              <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => extend(r.id)}>
-                Set end date
-              </button>
+              {r.approval_status === 'pending' ? null : (
+                <>
+                  <label className="label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    New end date
+                    <input
+                      type="date"
+                      value={extendDate}
+                      onChange={(e) => setExtendDate(e.target.value)}
+                      className="input input-sm"
+                    />
+                  </label>
+                  <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => extend(r.id)}>
+                    Set end date
+                  </button>
+                </>
+              )}
             </div>
 
             {arming?.id === r.id ? (
