@@ -13,6 +13,9 @@
  *   - auth bypass (no cookie 401), cookie tampering (forged / edited /
  *     wrong-secret signed → 401), CSRF foreign Origin → 403
  *   - SQLi payloads → 422 / no 500, rate limit → 429 after 10 wrong logins
+ *   - demo section (Spice Route only) + one-tap demo login minting
+ *     (401 / 403 / one-time URL shape); consuming the token is covered
+ *     by the main app's attack suite, which runs its own database
  *   - logout clears the session
  *
  * Exit code 1 on any failure.
@@ -408,6 +411,66 @@ async function main() {
     headers: evil,
   });
   check('demo reset with foreign Origin is blocked (403)', demoResetCsrf.status === 403, `status ${demoResetCsrf.status}`);
+
+  // ---------------------------------------------------------------- one-tap demo login (mint side)
+  // NOTE: consuming the minted token happens in the MAIN app
+  // (GET /staff/demo-login, covered by the main app's attack suite), which
+  // runs its own embedded database locally — the two apps only share a
+  // database in production (Supabase). This section proves the minting
+  // side here: auth, CSRF, and the one-time URL shape.
+  console.log('8b. One-tap demo login — mint a single-use link');
+  const demoLoginNoAuth = await call('POST', '/api/superadmin/demo-login', { body: {} });
+  check('demo-login without a cookie is 401', demoLoginNoAuth.status === 401, `status ${demoLoginNoAuth.status}`);
+  const demoLoginStaff = await call('POST', '/api/superadmin/demo-login', { body: {}, cookies: staffLike });
+  check('demo-login with a staff-shaped cookie is 401', demoLoginStaff.status === 401, `status ${demoLoginStaff.status}`);
+  const demoLoginCsrf = await call('POST', '/api/superadmin/demo-login', {
+    body: {},
+    cookies: superJar,
+    headers: evil,
+  });
+  check('demo-login with foreign Origin is blocked (403)', demoLoginCsrf.status === 403, `status ${demoLoginCsrf.status}`);
+  const demoLogin = await call('POST', '/api/superadmin/demo-login', { body: {}, cookies: superJar });
+  const demoLoginUrl = demoLogin.json.data?.url ?? '';
+  const demoLoginToken = demoLoginUrl.split('token=')[1] ?? '';
+  check(
+    'demo-login mints a one-time URL for the main app',
+    demoLogin.status === 200 &&
+      demoLoginUrl.includes('/staff/demo-login?token=') &&
+      /^[A-Za-z0-9_-]{43}$/.test(demoLoginToken),
+    `status ${demoLogin.status} url=${demoLoginUrl.slice(0, 60)}…`,
+  );
+  check(
+    'demo-login URL points at the main app, not this app',
+    !demoLoginUrl.includes('3101') && /tabletap-pilot|127\.0\.0\.1:3000/.test(demoLoginUrl),
+    demoLoginUrl.slice(0, 80),
+  );
+  const demoLoginAgain = await call('POST', '/api/superadmin/demo-login', { body: {}, cookies: superJar });
+  check(
+    'minting twice gives a different token each time',
+    demoLoginAgain.status === 200 && demoLoginAgain.json.data?.url !== demoLoginUrl,
+    `status ${demoLoginAgain.status}`,
+  );
+  // The panel is a client component: its rendered DOM is produced by
+  // hydration, so the raw page HTML has no button text. The shipped JS
+  // bundle is the honest check that the button + handler are in the panel.
+  const panelAgain = await call('GET', '/', { cookies: superJar });
+  const chunkUrls = [
+    ...new Set(
+      [...(panelAgain.text.matchAll(/\/_next\/static\/chunks\/[^"'\s]+\.js/g) ?? [])].map((m) => m[0]),
+    ),
+  ];
+  let panelJs = '';
+  for (const u of chunkUrls) {
+    const c = await call('GET', u);
+    if (c.status === 200) panelJs += c.text;
+  }
+  check(
+    'panel bundle ships the Sign in demo resto button + handler',
+    panelAgain.status === 200 &&
+      panelJs.includes('Sign in demo resto') &&
+      panelJs.includes('/api/superadmin/demo-login'),
+    `chunks=${chunkUrls.length} jsBytes=${panelJs.length}`,
+  );
 
   // ---------------------------------------------------------------- rate limit + logout
   console.log('9. Rate limit + logout');
