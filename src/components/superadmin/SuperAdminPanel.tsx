@@ -61,6 +61,7 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
   const [demo, setDemo] = React.useState<DemoInfo | null>(null);
   const [demoBusy, setDemoBusy] = React.useState(false);
   const [demoError, setDemoError] = React.useState<string | null>(null);
+  const [demoLoginBusy, setDemoLoginBusy] = React.useState(false);
 
   // per-row action state
   const [arming, setArming] = React.useState<{ id: string; action: 'suspended' | 'cancelled' } | null>(null);
@@ -146,6 +147,19 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
       setDemoError(err instanceof Error ? err.message : 'Demo action failed');
     } finally {
       setDemoBusy(false);
+    }
+  }
+
+  async function demoLogin() {
+    setDemoLoginBusy(true);
+    setDemoError(null);
+    try {
+      const data = await api.post<{ url: string }>('/api/superadmin/demo-login', {});
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setDemoError(err instanceof Error ? err.message : 'Could not open the demo restaurant');
+    } finally {
+      setDemoLoginBusy(false);
     }
   }
 
@@ -243,7 +257,19 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
           >
             Reset demo
           </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={demoBusy || demoLoginBusy || !demo}
+            onClick={demoLogin}
+          >
+            {demoLoginBusy ? 'Opening…' : 'Sign in demo resto'}
+          </button>
         </div>
+        <p className="muted small mt">
+          Sign in demo resto opens Spice Route admin — no password needed. Link works once, for 60
+          seconds.
+        </p>
         {demoError ? <p className="error mt">{demoError}</p> : null}
         {demo ? (
           <div className="mt">
