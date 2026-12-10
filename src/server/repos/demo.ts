@@ -2,7 +2,7 @@ import 'server-only';
 import { db } from '@/server/db';
 import { createStaffAccount, AuthError } from '@/server/auth';
 import { hashPassword } from '@/lib/password';
-import { newTableCode } from '@/lib/crypto';
+import { newTableCode, newSessionToken, sha256 } from '@/lib/crypto';
 import { effectiveStatus } from '@/server/subscription';
 
 /**
@@ -271,6 +271,58 @@ export async function ensureDemoSeeded(): Promise<DemoInfo> {
   const info = await getDemoInfo();
   if (!info) throw new AuthError('Could not set up the demo restaurant.', 500);
   return info;
+}
+
+/**
+ * "Sign in demo resto": mint a one-time demo sign-in link for the super
+ * admin. Resolves the demo restaurant by slug ONLY and requires it to be
+ * approved + active; the token is bound to the demo admin login
+ * (admin@spiceroute.test) and lives for 60 seconds. Only the SHA-256
+ * hash is stored — the raw token is in the returned URL and nowhere else.
+ * The main app consumes it at GET /staff/demo-login and re-checks the
+ * slug, so the link can never open any other restaurant.
+ */
+export async function createDemoLoginToken(): Promise<{
+  url: string;
+  expiresAt: string;
+  restaurantId: string;
+  staffEmail: string;
+}> {
+  const restaurant = await db.one<{
+    id: string;
+    is_active: boolean;
+    subscription_status: 'active' | 'suspended' | 'cancelled';
+    approval_status: 'pending' | 'approved' | 'rejected';
+    plan_ends_at: string | null;
+  }>(
+    `select id, is_active, subscription_status, approval_status, plan_ends_at
+       from restaurants where slug = $1`,
+    [DEMO_RESTAURANT_SLUG],
+  );
+  if (!restaurant) throw new AuthError('Demo restaurant not found. Press Start demo first.', 404);
+  if (effectiveStatus(restaurant) !== 'active') {
+    throw new AuthError('Demo restaurant is not active.', 403);
+  }
+  const staff = await db.one<{ email: string }>(
+    `select email from staff_profiles
+      where restaurant_id = $1 and lower(email) = lower($2) and role = 'admin' and is_active`,
+    [restaurant.id, DEMO_STAFF[0].email],
+  );
+  if (!staff) throw new AuthError('Demo admin login not found. Press Start demo first.', 404);
+
+  const token = newSessionToken();
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  await db.query(
+    `insert into demo_login_tokens (token_hash, restaurant_id, staff_email, expires_at)
+     values ($1,$2,$3,$4)`,
+    [sha256(token), restaurant.id, staff.email, expiresAt],
+  );
+  return {
+    url: `${DEMO_MAIN_APP_URL}/staff/demo-login?token=${token}`,
+    expiresAt,
+    restaurantId: restaurant.id,
+    staffEmail: staff.email,
+  };
 }
 
 /**
