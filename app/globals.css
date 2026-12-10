@@ -107,6 +107,8 @@ p { margin: 0; }
 .badge-suspended { background: var(--amber-bg); color: var(--amber-text); }
 .badge-cancelled { background: var(--red-bg); color: var(--red-text); }
 .badge-expired { background: var(--orange-bg); color: var(--orange-text); }
+.badge-pending { background: var(--amber-bg); color: var(--amber-text); }
+.badge-demo { background: #232428; color: #fff; border: 1px solid #e85d2a; }
 .notice {
   border: 1px solid var(--green-border);
   background: var(--green-bg);
