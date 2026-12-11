@@ -175,6 +175,15 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
     setError(null);
     try {
       await api.post('/api/superadmin/set-status', { restaurantId, status, ...opts });
+      if (status === 'active') {
+        // forget this row's months choice: a later suspension must start
+        // from the 12-month default, not the last-used value
+        setExtendMonths((prev) => {
+          const next = { ...prev };
+          delete next[restaurantId];
+          return next;
+        });
+      }
       await refresh(
         status === 'cancelled'
           ? 'Subscription cancelled — that restaurant is now fully blocked.'
@@ -573,6 +582,18 @@ function CreateRestaurantForm({ onDone, onCancel }: { onDone: () => void; onCanc
         ownerPassword,
         planMonths: Number(planMonths),
       });
+      // reset the form: without this the next "Add restaurant" would resubmit
+      // the first restaurant's details (and its owner password would linger
+      // in the box), and the button would stay stuck on "Adding…"
+      setName('');
+      setSlug('');
+      setPhone('');
+      setAddress('');
+      setOwnerName('');
+      setOwnerEmail('');
+      setOwnerPassword('');
+      setPlanMonths('12');
+      setBusy(false);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create the restaurant');
