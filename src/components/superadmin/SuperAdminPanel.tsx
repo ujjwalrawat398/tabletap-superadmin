@@ -67,8 +67,10 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
   const [arming, setArming] = React.useState<{ id: string; action: 'suspended' | 'cancelled' } | null>(null);
   const [rejecting, setRejecting] = React.useState<string | null>(null);
   const [reason, setReason] = React.useState('');
-  const [extendMonths, setExtendMonths] = React.useState('12');
-  const [extendDate, setExtendDate] = React.useState('');
+  // Per-restaurant inputs (keyed by restaurant id): one shared value made
+  // every row's date/month box mirror the others.
+  const [extendMonths, setExtendMonths] = React.useState<Record<string, string>>({});
+  const [extendDate, setExtendDate] = React.useState<Record<string, string>>({});
 
   const load = React.useCallback(async () => {
     try {
@@ -188,7 +190,8 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
   }
 
   async function extend(restaurantId: string) {
-    if (!extendDate) {
+    const picked = extendDate[restaurantId];
+    if (!picked) {
       setError('Pick a new plan end date first.');
       return;
     }
@@ -196,7 +199,12 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
     try {
       await api.post('/api/superadmin/extend', {
         restaurantId,
-        planEndsAt: new Date(extendDate + 'T23:59:59').toISOString(),
+        planEndsAt: new Date(picked + 'T23:59:59').toISOString(),
+      });
+      setExtendDate((prev) => {
+        const next = { ...prev };
+        delete next[restaurantId];
+        return next;
       });
       await refresh('Plan end date updated.');
     } catch (err) {
@@ -433,8 +441,10 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
                       type="number"
                       min={1}
                       max={36}
-                      value={extendMonths}
-                      onChange={(e) => setExtendMonths(e.target.value)}
+                      value={extendMonths[r.id] ?? '12'}
+                      onChange={(e) =>
+                        setExtendMonths((prev) => ({ ...prev, [r.id]: e.target.value }))
+                      }
                       className="input input-sm"
                       style={{ width: 64 }}
                     />
@@ -445,7 +455,7 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
                     className="btn btn-sm"
                     disabled={busy}
                     onClick={() =>
-                      setStatus(r.id, 'active', { extendMonths: Number(extendMonths) || 0 })
+                      setStatus(r.id, 'active', { extendMonths: Number(extendMonths[r.id] ?? '12') || 0 })
                     }
                   >
                     Reactivate
@@ -471,8 +481,10 @@ export function SuperAdminPanel({ admin }: { admin: { email: string; full_name: 
                     New end date
                     <input
                       type="date"
-                      value={extendDate}
-                      onChange={(e) => setExtendDate(e.target.value)}
+                      value={extendDate[r.id] ?? ''}
+                      onChange={(e) =>
+                        setExtendDate((prev) => ({ ...prev, [r.id]: e.target.value }))
+                      }
                       className="input input-sm"
                     />
                   </label>
